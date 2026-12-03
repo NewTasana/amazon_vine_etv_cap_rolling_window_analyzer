@@ -1,0 +1,2056 @@
+<!DOCTYPE html>
+<html lang="en" class="antialiased">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Amazon Vine ETV Cap &amp; Rolling Window Analyzer</title>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- PDF.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- SheetJS CDN -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    /* Smooth range slider styling */
+    input[type="range"] {
+      accent-color: #4f46e5;
+    }
+    .dark input[type="range"] {
+      accent-color: #818cf8;
+    }
+    /* Subtle custom scrollbars for tables and lists */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.45);
+      border-radius: 9999px;
+    }
+    .dark ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.55);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen transition-colors duration-200">
+
+  <!-- ==================== HEADER ==================== -->
+  <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 dark:bg-indigo-500 flex items-center justify-center text-white shadow-sm shrink-0">
+          <!-- Chart / Shield Icon -->
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+            Amazon Vine ETV Cap &amp; Rolling Window Analyzer
+          </h1>
+          <div class="flex flex-wrap items-center gap-2 mt-0.5">
+            <span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+              </svg>
+              100% Local Processing — Your file never leaves your browser.
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Header Controls -->
+      <div class="flex items-center gap-2">
+        <button id="btn-load-sample" type="button"
+          class="px-3.5 py-2 rounded-xl text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-100 border border-slate-200 dark:border-slate-700 transition cursor-pointer">
+          Load Sample Data
+        </button>
+        <button id="btn-theme-toggle" type="button" aria-label="Toggle Light or Dark Mode"
+          class="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-amber-300 border border-slate-200 dark:border-slate-700 transition cursor-pointer">
+          <!-- Sun icon (shown in dark mode) -->
+          <svg id="icon-sun" class="w-5 h-5 hidden dark:block" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
+          </svg>
+          <!-- Moon icon (shown in light mode) -->
+          <svg id="icon-moon" class="w-5 h-5 block dark:hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN CONTENT ==================== -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Status / Feedback Toast Banner -->
+    <div id="status-banner" class="hidden rounded-2xl p-4 border text-sm font-medium flex items-start justify-between gap-3 shadow-sm" role="alert">
+      <div class="flex items-start gap-2.5">
+        <span id="status-icon" class="mt-0.5 shrink-0"></span>
+        <div>
+          <p id="status-title" class="font-semibold"></p>
+          <p id="status-detail" class="text-xs opacity-90 mt-0.5"></p>
+        </div>
+      </div>
+      <button id="btn-dismiss-status" type="button" class="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer" aria-label="Dismiss message">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- ==================== UPLOAD & FILE SUMMARY ==================== -->
+    <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-5">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        <!-- Drag & Drop Zone -->
+        <div class="lg:col-span-8">
+          <div id="drop-zone"
+            class="relative border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-500 dark:hover:border-indigo-400 rounded-2xl p-6 text-center transition-colors cursor-pointer bg-slate-50/70 dark:bg-slate-950/50">
+            <input id="file-input" type="file" accept=".pdf,.xlsx,.xls,.csv" class="hidden" />
+            <div class="flex flex-col sm:flex-row items-center justify-center gap-4">
+              <div class="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-indigo-950/80 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+                </svg>
+              </div>
+              <div class="text-center sm:text-left">
+                <p class="text-sm sm:text-base font-semibold text-slate-900 dark:text-white">
+                  Drop your Amazon Vine Itemized Report here, or <span class="text-indigo-600 dark:text-indigo-400 underline">browse files</span>
+                </p>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  Supports <strong>PDF (.pdf)</strong>, <strong>Excel (.xlsx, .xls)</strong>, and <strong>CSV (.csv)</strong> directly from your Vine Account tab. No Amazon login required.
+                </p>
+              </div>
+            </div>
+            <!-- Parsing Spinner Overlay -->
+            <div id="parse-spinner" class="hidden absolute inset-0 bg-white/90 dark:bg-slate-900/90 rounded-2xl flex items-center justify-center gap-3">
+              <svg class="animate-spin h-5 w-5 text-indigo-600 dark:text-indigo-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              <span id="parse-spinner-text" class="text-sm font-semibold text-slate-800 dark:text-slate-100">Parsing report locally...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Loaded File Info -->
+        <div class="lg:col-span-4 bg-slate-50 dark:bg-slate-950/70 rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Active Dataset</span>
+            <span id="dataset-badge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">None</span>
+          </div>
+          <p id="dataset-filename" class="text-sm font-semibold text-slate-900 dark:text-white truncate">No file loaded yet</p>
+          <div class="grid grid-cols-2 gap-2 pt-1 text-xs">
+            <div class="bg-white dark:bg-slate-900 rounded-lg p-2 border border-slate-200 dark:border-slate-800">
+              <span class="text-slate-500 dark:text-slate-400 block">Parsed Rows</span>
+              <span id="dataset-rows" class="font-bold text-slate-900 dark:text-white text-sm">0</span>
+            </div>
+            <div class="bg-white dark:bg-slate-900 rounded-lg p-2 border border-slate-200 dark:border-slate-800">
+              <span class="text-slate-500 dark:text-slate-400 block">Date Span</span>
+              <span id="dataset-span" class="font-bold text-slate-900 dark:text-white text-sm">—</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== KPI SUMMARY CARDS ==================== -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <!-- KPI 1: Current Rolling ETV -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col justify-between">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Current Rolling ETV</span>
+          <span id="kpi-status-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">—</span>
+        </div>
+        <div class="mt-2">
+          <p id="kpi-current-etv" class="text-2xl font-extrabold text-slate-900 dark:text-white">$0.00</p>
+          <p id="kpi-current-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">Upload a report or load sample</p>
+        </div>
+      </div>
+
+      <!-- KPI 2: Remaining Headroom -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col justify-between">
+        <span id="kpi-headroom-label" class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Headroom to Cap</span>
+        <div class="mt-2">
+          <p id="kpi-headroom" class="text-2xl font-extrabold text-slate-900 dark:text-white">$0.00</p>
+          <p id="kpi-headroom-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">Relative to $6,500 cap</p>
+        </div>
+      </div>
+
+      <!-- KPI 3: Projected Date Below Warning -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Below Warning Line</span>
+        <div class="mt-2">
+          <p id="kpi-below-warn" class="text-xl font-extrabold text-amber-600 dark:text-amber-400">—</p>
+          <p id="kpi-below-warn-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">Threshold: $5,500</p>
+        </div>
+      </div>
+
+      <!-- KPI 4: Projected Date Below Hard Cap -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Below Hard Cap</span>
+        <div class="mt-2">
+          <p id="kpi-below-cap" class="text-xl font-extrabold text-rose-600 dark:text-rose-400">—</p>
+          <p id="kpi-below-cap-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">Threshold: $6,500</p>
+        </div>
+      </div>
+
+      <!-- KPI 5: Total YTD Net ETV & Items -->
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Total File Net ETV</span>
+        <div class="mt-2">
+          <p id="kpi-ytd-etv" class="text-2xl font-extrabold text-slate-900 dark:text-white">$0.00</p>
+          <p id="kpi-ytd-items" class="text-xs text-slate-500 dark:text-slate-400 mt-1">0 net items (0 cancelled)</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CONTROLS + CHART + BACK-ORDER PANEL ==================== -->
+    <div class="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+
+      <!-- Left/Main Column: Controls & Chart (8 cols on xl) -->
+      <div class="xl:col-span-8 space-y-6">
+
+        <!-- Interactive Controls Card -->
+        <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+            <h2 class="text-base font-bold text-slate-900 dark:text-white">Cap &amp; Window Controls</h2>
+            <!-- Tier Presets -->
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-medium text-slate-500 dark:text-slate-400">Presets:</span>
+              <button id="preset-gold" type="button"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-100 hover:bg-amber-200 text-amber-900 dark:bg-amber-950/80 dark:hover:bg-amber-900/80 dark:text-amber-300 border border-amber-300 dark:border-amber-800 transition cursor-pointer">
+                Gold ($5,500 / $6,500)
+              </button>
+              <button id="preset-silver" type="button"
+                class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 transition cursor-pointer">
+                Silver ($2,000 / $2,500)
+              </button>
+            </div>
+          </div>
+
+          <!-- Top Row: Date Basis + As Of Date -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                Date Basis
+              </label>
+              <div class="inline-flex w-full rounded-xl bg-slate-100 dark:bg-slate-800 p-1 border border-slate-200 dark:border-slate-700" role="group">
+                <button type="button" data-basis="order"
+                  class="basis-btn flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer">
+                  Order Date
+                </button>
+                <button type="button" data-basis="shipped"
+                  class="basis-btn flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer">
+                  Shipped Date
+                </button>
+                <button type="button" data-basis="both"
+                  class="basis-btn flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition cursor-pointer">
+                  Compare Both
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label for="input-as-of" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                As Of Date (Today Marker)
+              </label>
+              <div class="flex items-center gap-2">
+                <input id="input-as-of" type="date"
+                  class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-3.5 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <button id="btn-today" type="button"
+                  class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition shrink-0 cursor-pointer">
+                  Today
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sliders Grid -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-5 pt-1">
+            <!-- Rolling Window Days -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label for="num-window" class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Rolling Window
+                </label>
+                <div class="flex items-center gap-1">
+                  <input id="num-window" type="number" min="7" max="90" value="30"
+                    class="w-16 text-right rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-2 py-1 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                  <span class="text-xs font-medium text-slate-500 dark:text-slate-400">days</span>
+                </div>
+              </div>
+              <input id="slider-window" type="range" min="7" max="90" value="30" class="w-full cursor-pointer" />
+              <div class="flex items-center justify-between gap-1">
+                <button type="button" data-win="7" class="win-pill flex-1 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-slate-700 dark:text-slate-300 transition cursor-pointer">7d</button>
+                <button type="button" data-win="14" class="win-pill flex-1 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-slate-700 dark:text-slate-300 transition cursor-pointer">14d</button>
+                <button type="button" data-win="30" class="win-pill flex-1 py-1 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition cursor-pointer">30d</button>
+                <button type="button" data-win="60" class="win-pill flex-1 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-slate-700 dark:text-slate-300 transition cursor-pointer">60d</button>
+                <button type="button" data-win="90" class="win-pill flex-1 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-slate-700 dark:text-slate-300 transition cursor-pointer">90d</button>
+              </div>
+            </div>
+
+            <!-- Warning Threshold -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label for="num-warn" class="text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                  Warning Line
+                </label>
+                <div class="flex items-center gap-1">
+                  <span class="text-xs font-bold text-slate-500 dark:text-slate-400">$</span>
+                  <input id="num-warn" type="number" min="0" max="50000" step="100" value="5500"
+                    class="w-24 text-right rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-2 py-1 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-amber-500" />
+                </div>
+              </div>
+              <input id="slider-warn" type="range" min="500" max="20000" step="100" value="5500" class="w-full cursor-pointer" />
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">Triggers "approaching claiming limit" banner</p>
+            </div>
+
+            <!-- Hard Cap Threshold -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <label for="num-cap" class="text-xs font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                  Hard Cap Line
+                </label>
+                <div class="flex items-center gap-1">
+                  <span class="text-xs font-bold text-slate-500 dark:text-slate-400">$</span>
+                  <input id="num-cap" type="number" min="0" max="50000" step="100" value="6500"
+                    class="w-24 text-right rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-2 py-1 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-rose-500" />
+                </div>
+              </div>
+              <input id="slider-cap" type="range" min="500" max="25000" step="100" value="6500" class="w-full cursor-pointer" />
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">Triggers temporary claiming pause</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Interactive Chart Card -->
+        <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 dark:text-white">Rolling ETV Projection</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400">
+                14 days historical through 30 days forward (assuming no new orders beyond tracked back-orders)
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-xs font-medium">
+              <span class="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                <span class="w-3 h-0.5 bg-amber-500 inline-block border-t-2 border-dashed border-amber-500"></span> Warning
+              </span>
+              <span class="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                <span class="w-3 h-0.5 bg-rose-500 inline-block border-t-2 border-dashed border-rose-500"></span> Hard Cap
+              </span>
+            </div>
+          </div>
+          <div class="relative w-full h-72 sm:h-80 md:h-96">
+            <canvas id="etv-chart"></canvas>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Right Column: Back-Ordered / Unshipped Items Tracker (4 cols on xl) -->
+      <aside class="xl:col-span-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <!-- Collapsible Header -->
+        <div class="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-base font-bold text-slate-900 dark:text-white">Back-Ordered Items</h2>
+              <span id="bo-count-badge" class="text-xs font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">0</span>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Track unshipped orders not yet in your report</p>
+          </div>
+          <button id="btn-toggle-bo-panel" type="button" aria-expanded="true"
+            class="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition cursor-pointer">
+            <svg id="icon-bo-chevron" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+            </svg>
+          </button>
+        </div>
+
+        <div id="bo-panel-body" class="p-5 space-y-4">
+          <!-- Include Toggle & Total Pending Readout -->
+          <div class="flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-950/70 rounded-xl p-3.5 border border-slate-200 dark:border-slate-800">
+            <div>
+              <p class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Pending ETV</p>
+              <p id="bo-total-etv" class="text-lg font-extrabold text-indigo-600 dark:text-indigo-400">$0.00</p>
+            </div>
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+              <span class="text-xs font-semibold text-slate-700 dark:text-slate-300 text-right leading-tight">Include in<br/>Projection</span>
+              <input id="toggle-include-bo" type="checkbox" checked class="sr-only peer" />
+              <div class="w-11 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all relative peer-checked:bg-indigo-600"></div>
+            </label>
+          </div>
+
+          <!-- Add Back-Order Form -->
+          <form id="bo-form" class="space-y-3">
+            <div>
+              <label for="bo-name" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Item Name</label>
+              <input id="bo-name" type="text" required placeholder="e.g., Patio Table Set"
+                class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label for="bo-order-date" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Order Date</label>
+                <input id="bo-order-date" type="date" required
+                  class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-2.5 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label for="bo-ship-date" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Est. Ship Date</label>
+                <input id="bo-ship-date" type="date" required
+                  class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-2.5 py-2 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+            </div>
+            <div>
+              <label for="bo-etv" class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Estimated Tax Value ($)</label>
+              <div class="flex gap-2">
+                <input id="bo-etv" type="number" min="0" step="0.01" required placeholder="149.99"
+                  class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <button type="submit"
+                  class="px-4 py-2 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition shrink-0 cursor-pointer">
+                  + Add
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <!-- Added Back-Orders List -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Saved Items (Local)</span>
+              <button id="btn-clear-bo" type="button" class="hidden text-xs font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer">
+                Clear All
+              </button>
+            </div>
+            <div id="bo-list" class="space-y-2 max-h-72 overflow-y-auto pr-1">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- ==================== DAILY ROLL-OFF SCHEDULE TABLE ==================== -->
+    <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+      <div class="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-900 dark:text-white">21-Day Roll-Off Schedule</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Shows older ETV aging out of the rolling window each day starting from your As Of Date
+          </p>
+        </div>
+        <button id="btn-export-csv" type="button"
+          class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+          </svg>
+          Download CSV Summary
+        </button>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <th class="py-3 px-4">Date</th>
+              <th class="py-3 px-4 text-right">Expiring ETV<br/><span class="font-normal normal-case text-[11px]">(Order / Ship)</span></th>
+              <th id="th-incoming-bo" class="py-3 px-4 text-right">Incoming Back-Orders<br/><span class="font-normal normal-case text-[11px]">(Order / Ship)</span></th>
+              <th class="py-3 px-4 text-right">Projected Rolling ETV<br/><span class="font-normal normal-case text-[11px]">(Order Date)</span></th>
+              <th class="py-3 px-4 text-right">Projected Rolling ETV<br/><span class="font-normal normal-case text-[11px]">(Shipped Date)</span></th>
+              <th class="py-3 px-4 text-center">Status<br/><span id="th-status-basis" class="font-normal normal-case text-[11px]">(Order Date)</span></th>
+            </tr>
+          </thead>
+          <tbody id="rolloff-tbody" class="divide-y divide-slate-200 dark:divide-slate-800 text-sm">
+            <tr>
+              <td colspan="6" class="py-10 text-center text-slate-500 dark:text-slate-400">
+                Upload your Amazon Vine Itemized Report or click <strong>Load Sample Data</strong> to generate your 21-day roll-off schedule.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
+    All calculations run strictly inside your browser. Thresholds are community-estimated and customizable via the sliders above.
+  </footer>
+
+  <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script>
+    (() => {
+      'use strict';
+
+      // Configure PDF.js worker
+      if (window.pdfjsLib) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc =
+          'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+
+      // =========================================================================
+      // STATE MANAGEMENT
+      // =========================================================================
+      const STORAGE_KEYS = {
+        THEME: 'vine_etv_theme_v1',
+        BACKORDERS: 'vine_etv_backorders_v1',
+      };
+
+      const state = {
+        records: [],           // Normalized records from uploaded file: { orderNumber, asin, name, type, orderDate, shippedDate, cancelledDate, etv }
+        nettedOrders: [],      // Effective non-cancelled net entries for rolling calculation: { orderDate, shippedDate, etv, name }
+        fileName: '',
+        rawRowCount: 0,
+        cancelledCount: 0,
+        ytdNetEtv: 0,
+        netItemCount: 0,
+        dateBasis: 'order',    // 'order' | 'shipped' | 'both'
+        windowDays: 30,
+        warnThreshold: 5500,
+        capThreshold: 6500,
+        asOfDate: getTodayISO(),
+        backOrders: loadBackOrders(),
+        includeBackOrders: true,
+        latestSchedule: [],    // Cached 21-day rows for CSV export
+      };
+
+      let etvChart = null;
+
+      // =========================================================================
+      // DATE & CURRENCY UTILITIES (Strictly Local Timezone — No UTC Drift)
+      // =========================================================================
+      function getTodayISO() {
+        const now = new Date();
+        return formatDateISO(now);
+      }
+
+      function formatDateISO(date) {
+        const y = date.getFullYear();
+        const m = String(date.getMonth() + 1).padStart(2, '0');
+        const d = String(date.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+
+      function parseISODate(isoStr) {
+        const [y, m, d] = isoStr.split('-').map(Number);
+        return new Date(y, m - 1, d);
+      }
+
+      function addDaysISO(isoStr, deltaDays) {
+        const dt = parseISODate(isoStr);
+        dt.setDate(dt.getDate() + deltaDays);
+        return formatDateISO(dt);
+      }
+
+      function diffDaysISO(startISO, endISO) {
+        const a = parseISODate(startISO);
+        const b = parseISODate(endISO);
+        return Math.round((b - a) / 86400000);
+      }
+
+      function formatDisplayDate(isoStr, includeWeekday = false) {
+        if (!isoStr) return '—';
+        const dt = parseISODate(isoStr);
+        const opts = includeWeekday
+          ? { weekday: 'short', month: 'short', day: 'numeric' }
+          : { month: 'short', day: 'numeric', year: 'numeric' };
+        return dt.toLocaleDateString('en-US', opts);
+      }
+
+      function formatShortDate(isoStr) {
+        const dt = parseISODate(isoStr);
+        return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      }
+
+      function formatCurrency(val) {
+        const num = Number(val) || 0;
+        const sign = num < 0 ? '-' : '';
+        return `${sign}$${Math.abs(num).toLocaleString('en-US', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`;
+      }
+
+      /**
+       * Parses common date inputs (MM/DD/YYYY, YYYY-MM-DD, Date objects, Excel serial numbers)
+       * into a canonical local YYYY-MM-DD string. Returns null if invalid.
+       */
+      function normalizeAnyDate(raw, fallbackYear = new Date().getFullYear()) {
+        if (raw === null || raw === undefined || raw === '') return null;
+
+        if (raw instanceof Date && !isNaN(raw.getTime())) {
+          // SheetJS cellDates often creates UTC-aligned dates; adjust safely
+          return formatDateISO(new Date(raw.getFullYear(), raw.getMonth(), raw.getDate()));
+        }
+
+        // Excel serial date number
+        if (typeof raw === 'number' && raw > 25000 && raw < 75000) {
+          const utcDays = Math.floor(raw - 25569);
+          const utcMs = utcDays * 86400 * 1000;
+          const dt = new Date(utcMs);
+          return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+        }
+
+        // Clean up string artifacts (PDF line breaks, LaTeX-like OCR artifacts, spaces)
+        const str = String(raw).replace(/[$]/g, '').replace(/\s+/g, '').trim();
+        if (!str) return null;
+
+        // Match MM/DD/YYYY or M/D/YYYY
+        let m = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+        if (m) {
+          let month = parseInt(m[1], 10);
+          let day = parseInt(m[2], 10);
+          let year = parseInt(m[3], 10);
+          if (year < 100) year += 2000;
+          if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+            return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          }
+        }
+
+        // Match YYYY-MM-DD or YYYY/MM/DD
+        m = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+        if (m) {
+          const year = parseInt(m[1], 10);
+          const month = parseInt(m[2], 10);
+          const day = parseInt(m[3], 10);
+          if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+            return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          }
+        }
+
+        // Match partial MM/DD (e.g., if /YYYY broke off at a page break)
+        m = str.match(/^(\d{1,2})\/(\d{1,2})$/);
+        if (m) {
+          const month = parseInt(m[1], 10);
+          const day = parseInt(m[2], 10);
+          if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+            return `${fallbackYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+          }
+        }
+
+        // Fallback native parse
+        const parsed = new Date(str);
+        if (!isNaN(parsed.getTime())) {
+          return formatDateISO(parsed);
+        }
+        return null;
+      }
+
+      function parseETV(raw) {
+        if (typeof raw === 'number') return isNaN(raw) ? 0 : raw;
+        if (raw === null || raw === undefined) return 0;
+        const cleaned = String(raw).replace(/[$,\s]/g, '').trim();
+        const val = parseFloat(cleaned);
+        return isNaN(val) ? 0 : val;
+      }
+
+      // =========================================================================
+      // STATUS BANNER (Non-blocking UI feedback — No alert/confirm)
+      // =========================================================================
+      function showBanner(type, title, detail = '') {
+        const banner = document.getElementById('status-banner');
+        const iconEl = document.getElementById('status-icon');
+        const titleEl = document.getElementById('status-title');
+        const detailEl = document.getElementById('status-detail');
+
+        banner.className = 'rounded-2xl p-4 border text-sm font-medium flex items-start justify-between gap-3 shadow-sm';
+        if (type === 'error') {
+          banner.classList.add('bg-rose-50', 'border-rose-200', 'text-rose-900', 'dark:bg-rose-950/60', 'dark:border-rose-800', 'dark:text-rose-200');
+          iconEl.innerHTML = '<svg class="w-5 h-5 text-rose-600 dark:text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"/></svg>';
+        } else if (type === 'success') {
+          banner.classList.add('bg-emerald-50', 'border-emerald-200', 'text-emerald-900', 'dark:bg-emerald-950/60', 'dark:border-emerald-800', 'dark:text-emerald-200');
+          iconEl.innerHTML = '<svg class="w-5 h-5 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>';
+        } else {
+          banner.classList.add('bg-indigo-50', 'border-indigo-200', 'text-indigo-900', 'dark:bg-indigo-950/60', 'dark:border-indigo-800', 'dark:text-indigo-200');
+          iconEl.innerHTML = '<svg class="w-5 h-5 text-indigo-600 dark:text-indigo-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/></svg>';
+        }
+        titleEl.textContent = title;
+        detailEl.textContent = detail;
+        banner.classList.remove('hidden');
+      }
+
+      function hideBanner() {
+        document.getElementById('status-banner').classList.add('hidden');
+      }
+
+      function setSpinner(visible, text = 'Parsing report locally...') {
+        const sp = document.getElementById('parse-spinner');
+        document.getElementById('parse-spinner-text').textContent = text;
+        sp.classList.toggle('hidden', !visible);
+      }
+
+      // =========================================================================
+      // THEME HANDLING
+      // =========================================================================
+      function initTheme() {
+        const saved = localStorage.getItem(STORAGE_KEYS.THEME);
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const isDark = saved ? saved === 'dark' : prefersDark;
+        document.documentElement.classList.toggle('dark', isDark);
+      }
+
+      function toggleTheme() {
+        const isDark = document.documentElement.classList.toggle('dark');
+        localStorage.setItem(STORAGE_KEYS.THEME, isDark ? 'dark' : 'light');
+        // Re-render chart so grid/label colors update cleanly
+        if (state.records.length > 0 || state.backOrders.length > 0) {
+          recomputeAndRender();
+        }
+      }
+
+      // =========================================================================
+      // AMAZON VINE PDF PARSER (Spatial Column Calibration + Cross-Page Stitch)
+      // =========================================================================
+      async function parseVinePDF(arrayBuffer) {
+        if (!window.pdfjsLib) {
+          throw new Error('PDF.js library failed to load. Please check your internet connection.');
+        }
+
+        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const numPages = pdf.numPages;
+
+        let reportYear = new Date().getFullYear();
+        let colBounds = null; // Calibrated X boundaries from header row
+        const allItems = [];  // Unified vertical stream across all pages
+
+        for (let pageNum = 1; pageNum <= numPages; pageNum++) {
+          setSpinner(true, `Reading PDF page ${pageNum} of ${numPages}...`);
+          const page = await pdf.getPage(pageNum);
+          const viewport = page.getViewport({ scale: 1.0 });
+          const textContent = await page.getTextContent();
+          const pageHeight = viewport.height;
+
+          // Collect non-empty text tokens with normalized top-down Y coordinates
+          const pageTokens = textContent.items
+            .map((it) => ({
+              str: (it.str || '').trim(),
+              x: it.transform[4],
+              y: pageHeight - it.transform[5], // top-down
+              w: it.width || 0,
+            }))
+            .filter((it) => it.str.length > 0);
+
+          // Skip trailing disclaimer/FAQ page if it has no ORDER/CANCELLATION tokens and contains legal notice
+          const pageJoined = pageTokens.map((t) => t.str).join(' ');
+          if (pageNum === 1) {
+            const yrMatch = pageJoined.match(/Itemized\s+Report\s+for\s+(20\d{2})/i);
+            if (yrMatch) reportYear = parseInt(yrMatch[1], 10);
+          }
+          if (
+            pageNum === numPages &&
+            /does not constitute tax, legal/i.test(pageJoined) &&
+            !/\b(ORDER|CANCELLATION)\b/.test(pageJoined)
+          ) {
+            continue;
+          }
+
+          // Calibrate column X-coordinates from page 1 header
+          if (!colBounds) {
+            const typeHdr = pageTokens.find((t) => /^Order\s*Type$/i.test(t.str) || (t.str === 'Type' && t.x > 250));
+            const orderDateHdr = pageTokens.find((t) => /^Order$/i.test(t.str) && typeHdr && t.x > typeHdr.x + 15);
+            const shipHdr = pageTokens.find((t) => /^Shipped$/i.test(t.str));
+            const cancelHdr = pageTokens.find((t) => /^Cancelled$/i.test(t.str));
+            const etvHdr = pageTokens.find((t) => /^Estimated$/i.test(t.str) || /^Tax\s*Value$/i.test(t.str));
+            const asinHdr = pageTokens.find((t) => /^ASIN$/i.test(t.str));
+            const nameHdr = pageTokens.find((t) => /^Product\s*Name$/i.test(t.str) || /^Product$/i.test(t.str));
+
+            if (typeHdr && shipHdr && etvHdr) {
+              const ordDateX = orderDateHdr ? orderDateHdr.x : (typeHdr.x + shipHdr.x) / 2;
+              const cancelX = cancelHdr ? cancelHdr.x : (shipHdr.x + etvHdr.x) / 2;
+              colBounds = {
+                headerMaxY: Math.max(typeHdr.y, shipHdr.y, etvHdr.y) + 18,
+                asinMin: asinHdr ? asinHdr.x - 8 : 75,
+                nameMin: nameHdr ? nameHdr.x - 8 : 135,
+                typeMin: typeHdr.x - 10,
+                orderDateMin: ordDateX - 10,
+                shipDateMin: shipHdr.x - 10,
+                cancelDateMin: cancelX - 10,
+                etvMin: etvHdr.x - 12,
+              };
+            }
+          }
+
+          // Filter out header lines (on page 1) and standalone page numbers at bottom
+          const pageOffset = (pageNum - 1) * 2000;
+          for (const t of pageTokens) {
+            // Skip page 1 title & table header
+            if (pageNum === 1 && colBounds && t.y <= colBounds.headerMaxY) continue;
+            // Skip standalone page number at very bottom
+            if (t.y > pageHeight - 40 && /^\d{1,3}$/.test(t.str) && parseInt(t.str, 10) === pageNum) continue;
+            allItems.push({
+              str: t.str,
+              x: t.x,
+              y: pageOffset + t.y,
+            });
+          }
+        }
+
+        // If header calibration succeeded, perform spatial row slicing anchored on ORDER / CANCELLATION tokens
+        const parsedRecords = [];
+        if (colBounds) {
+          const anchors = allItems
+            .filter(
+              (it) =>
+                it.x >= colBounds.typeMin &&
+                it.x < colBounds.orderDateMin &&
+                (it.str === 'ORDER' || it.str === 'CANCELLATION')
+            )
+            .sort((a, b) => a.y - b.y);
+
+          for (let i = 0; i < anchors.length; i++) {
+            const curr = anchors[i];
+            const next = anchors[i + 1];
+            // A row starts right around the ORDER/CANCELLATION baseline (allow 6pt tolerance above)
+            const yMin = curr.y - 6;
+            const yMax = next ? next.y - 6 : Infinity;
+
+            const rowTokens = allItems
+              .filter((it) => it.y >= yMin && it.y < yMax)
+              .sort((a, b) => (Math.abs(a.y - b.y) < 3 ? a.x - b.x : a.y - b.y));
+
+            const cols = {
+              orderNum: [],
+              asin: [],
+              name: [],
+              orderDate: [],
+              shipDate: [],
+              cancelDate: [],
+              etv: [],
+            };
+
+            for (const tk of rowTokens) {
+              if (tk.x < colBounds.asinMin) cols.orderNum.push(tk.str);
+              else if (tk.x < colBounds.nameMin) cols.asin.push(tk.str);
+              else if (tk.x < colBounds.typeMin) cols.name.push(tk.str);
+              else if (tk.x < colBounds.orderDateMin) { /* Order Type anchor */ }
+              else if (tk.x < colBounds.shipDateMin) cols.orderDate.push(tk.str);
+              else if (tk.x < colBounds.cancelDateMin) cols.shipDate.push(tk.str);
+              else if (tk.x < colBounds.etvMin) cols.cancelDate.push(tk.str);
+              else cols.etv.push(tk.str);
+            }
+
+            const type = curr.str;
+            const orderDate = normalizeAnyDate(cols.orderDate.join(''), reportYear);
+            const shippedDate = normalizeAnyDate(cols.shipDate.join(''), reportYear);
+            const cancelledDate = normalizeAnyDate(cols.cancelDate.join(''), reportYear);
+            let etv = parseETV(cols.etv.join(''));
+            if (type === 'CANCELLATION' && etv > 0) etv = -etv;
+
+            if (orderDate) {
+              parsedRecords.push({
+                orderNumber: cols.orderNum.join('').replace(/\s+/g, ''),
+                asin: cols.asin.join('').replace(/\s+/g, ''),
+                name: cols.name.join(' ').trim() || 'Vine Item',
+                type,
+                orderDate,
+                shippedDate,
+                cancelledDate,
+                etv,
+              });
+            }
+          }
+        }
+
+        // Fallback regex parser if spatial calibration found 0 rows (e.g. non-standard PDF export)
+        if (parsedRecords.length === 0) {
+          const fullText = allItems.map((t) => t.str).join(' ');
+          const regex = /(\d{3}-\d{7}-\d{7})\s+([A-Z0-9]{10})\s+(.+?)\s+(ORDER|CANCELLATION)\s+(\d{2}\/\d{2}\s*\/\d{4})\s+(\d{2}\/\d{2}\s*\/\d{4})?\s*(-?\$?[\d,]+\.\d{2})/g;
+          let match;
+          while ((match = regex.exec(fullText)) !== null) {
+            const type = match[4];
+            const orderDate = normalizeAnyDate(match[5], reportYear);
+            const secondDate = normalizeAnyDate(match[6], reportYear);
+            let etv = parseETV(match[7]);
+            if (type === 'CANCELLATION' && etv > 0) etv = -etv;
+            if (orderDate) {
+              parsedRecords.push({
+                orderNumber: match[1],
+                asin: match[2],
+                name: match[3].trim(),
+                type,
+                orderDate,
+                shippedDate: type === 'ORDER' ? secondDate : null,
+                cancelledDate: type === 'CANCELLATION' ? secondDate : null,
+                etv,
+              });
+            }
+          }
+        }
+
+        if (parsedRecords.length === 0) {
+          throw new Error('Could not find any Amazon Vine ORDER/CANCELLATION rows in this PDF.');
+        }
+
+        return parsedRecords;
+      }
+
+      // =========================================================================
+      // CSV / EXCEL PARSER (SheetJS)
+      // =========================================================================
+      async function parseSpreadsheet(arrayBuffer) {
+        if (!window.XLSX) {
+          throw new Error('SheetJS library failed to load. Please check your internet connection.');
+        }
+
+        const wb = XLSX.read(arrayBuffer, { type: 'array', cellDates: true });
+        const sheetName = wb.SheetNames[0];
+        if (!sheetName) throw new Error('The spreadsheet contains no sheets.');
+
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: '' });
+        if (!rows || rows.length < 2) {
+          throw new Error('The file appears to be empty or has no data rows.');
+        }
+
+        // Auto-detect header row (first row containing date/tax/order column labels)
+        let headerIdx = -1;
+        for (let i = 0; i < Math.min(rows.length, 15); i++) {
+          const norm = rows[i].map((c) => String(c).toLowerCase().trim());
+          const hasDate = norm.some((c) => c.includes('order date') || c === 'date');
+          const hasEtv = norm.some((c) => c.includes('tax') || c.includes('etv') || c.includes('value'));
+          if (hasDate && hasEtv) {
+            headerIdx = i;
+            break;
+          }
+        }
+        if (headerIdx === -1) headerIdx = 0;
+
+        const headers = rows[headerIdx].map((h) => String(h).toLowerCase().trim());
+        const findCol = (patterns) =>
+          headers.findIndex((h) => patterns.some((p) => h.includes(p)));
+
+        const idxOrderNum = findCol(['order number', 'order id', 'order #']);
+        const idxAsin = findCol(['asin']);
+        const idxName = findCol(['product name', 'product', 'title', 'item']);
+        const idxType = findCol(['order type', 'type']);
+        const idxOrderDate = findCol(['order date', 'date']);
+        const idxShipDate = findCol(['shipped date', 'ship date']);
+        const idxCancelDate = findCol(['cancelled date', 'canceled date']);
+        const idxEtv = findCol(['estimated tax value', 'tax value', 'etv', 'value']);
+
+        if (idxOrderDate === -1 || idxEtv === -1) {
+          throw new Error('Could not detect required "Order Date" and "Estimated Tax Value" columns.');
+        }
+
+        const parsedRecords = [];
+        for (let i = headerIdx + 1; i < rows.length; i++) {
+          const r = rows[i];
+          if (!r || r.every((cell) => String(cell).trim() === '')) continue;
+
+          const rawType = idxType !== -1 ? String(r[idxType]).trim().toUpperCase() : 'ORDER';
+          const orderDate = normalizeAnyDate(r[idxOrderDate]);
+          if (!orderDate) continue;
+
+          const shippedDate = idxShipDate !== -1 ? normalizeAnyDate(r[idxShipDate]) : null;
+          const cancelledDate = idxCancelDate !== -1 ? normalizeAnyDate(r[idxCancelDate]) : null;
+          let etv = parseETV(r[idxEtv]);
+
+          const isCancel = rawType.includes('CANCEL') || etv < 0;
+          const type = isCancel ? 'CANCELLATION' : 'ORDER';
+          if (isCancel && etv > 0) etv = -etv;
+
+          parsedRecords.push({
+            orderNumber: idxOrderNum !== -1 ? String(r[idxOrderNum]).trim() : '',
+            asin: idxAsin !== -1 ? String(r[idxAsin]).trim() : '',
+            name: idxName !== -1 ? String(r[idxName]).trim() : 'Vine Item',
+            type,
+            orderDate,
+            shippedDate,
+            cancelledDate,
+            etv,
+          });
+        }
+
+        if (parsedRecords.length === 0) {
+          throw new Error('No valid Vine order rows were found in this file.');
+        }
+        return parsedRecords;
+      }
+
+      // =========================================================================
+      // NETTING CANCELLATIONS & DATA NORMALIZATION
+      // =========================================================================
+      /**
+       * Pairs CANCELLATION rows with their matching ORDER rows (by Order Number)
+       * so cancelled items do not create false spikes or phantom negative credits
+       * when their Ship Date and Cancelled Date fall in different rolling windows.
+       */
+      function processParsedRecords(records, fileName) {
+        state.records = records;
+        state.fileName = fileName;
+        state.rawRowCount = records.length;
+
+        const cancelByOrder = new Map();
+        const unmatchedCancels = [];
+        const orders = [];
+
+        for (const rec of records) {
+          if (rec.type === 'CANCELLATION') {
+            if (rec.orderNumber) {
+              cancelByOrder.set(
+                rec.orderNumber,
+                (cancelByOrder.get(rec.orderNumber) || 0) + Math.abs(rec.etv)
+              );
+            } else {
+              unmatchedCancels.push(rec);
+            }
+          } else {
+            orders.push(rec);
+          }
+        }
+
+        const netted = [];
+        let cancelledCount = 0;
+
+        for (const ord of orders) {
+          const cancelAmt = ord.orderNumber ? cancelByOrder.get(ord.orderNumber) || 0 : 0;
+          if (cancelAmt > 0) {
+            // Deduct cancellation against this order
+            const remaining = Math.round((ord.etv - cancelAmt) * 100) / 100;
+            cancelByOrder.set(ord.orderNumber, Math.max(0, Math.round((cancelAmt - ord.etv) * 100) / 100));
+            if (remaining <= 0.001) {
+              cancelledCount++;
+              continue; // Fully cancelled
+            }
+            netted.push({
+              orderDate: ord.orderDate,
+              shippedDate: ord.shippedDate || ord.orderDate,
+              etv: remaining,
+              name: ord.name,
+            });
+          } else {
+            netted.push({
+              orderDate: ord.orderDate,
+              shippedDate: ord.shippedDate || ord.orderDate,
+              etv: ord.etv,
+              name: ord.name,
+            });
+          }
+        }
+
+        // Any cancellations whose original order was outside this report (e.g., prior year)
+        for (const [ordNum, remAmt] of cancelByOrder.entries()) {
+          if (remAmt > 0.001) {
+            const orig = records.find((r) => r.type === 'CANCELLATION' && r.orderNumber === ordNum);
+            if (orig) {
+              cancelledCount++;
+              netted.push({
+                orderDate: orig.orderDate,
+                shippedDate: orig.cancelledDate || orig.orderDate,
+                etv: -remAmt,
+                name: orig.name,
+              });
+            }
+          }
+        }
+        for (const uc of unmatchedCancels) {
+          cancelledCount++;
+          netted.push({
+            orderDate: uc.orderDate,
+            shippedDate: uc.cancelledDate || uc.orderDate,
+            etv: uc.etv,
+            name: uc.name,
+          });
+        }
+
+        state.nettedOrders = netted;
+        state.cancelledCount = cancelledCount;
+        state.netItemCount = netted.filter((n) => n.etv >= 0).length;
+        state.ytdNetEtv = netted.reduce((sum, item) => sum + item.etv, 0);
+
+        // Update file info UI
+        document.getElementById('dataset-filename').textContent = fileName;
+        document.getElementById('dataset-rows').textContent = records.length.toLocaleString();
+        const badge = document.getElementById('dataset-badge');
+        badge.textContent = fileName === 'Sample Vine Dataset (60 Days)' ? 'Sample' : 'Loaded';
+        badge.className = 'text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300';
+
+        const dates = netted.map((n) => n.orderDate).filter(Boolean).sort();
+        if (dates.length > 0) {
+          document.getElementById('dataset-span').textContent =
+            `${formatShortDate(dates[0])} – ${formatShortDate(dates[dates.length - 1])}`;
+        } else {
+          document.getElementById('dataset-span').textContent = '—';
+        }
+
+        recomputeAndRender();
+      }
+
+      // =========================================================================
+      // ROLLING WINDOW & PROJECTION ENGINE
+      // =========================================================================
+      function buildDailyMaps() {
+        const orderMap = new Map();
+        const shipMap = new Map();
+        const boOrderMap = new Map();
+        const boShipMap = new Map();
+
+        const addTo = (map, key, val) => {
+          if (!key) return;
+          map.set(key, (map.get(key) || 0) + val);
+        };
+
+        for (const item of state.nettedOrders) {
+          addTo(orderMap, item.orderDate, item.etv);
+          addTo(shipMap, item.shippedDate || item.orderDate, item.etv);
+        }
+
+        if (state.includeBackOrders) {
+          for (const bo of state.backOrders) {
+            const val = Number(bo.etv) || 0;
+            addTo(boOrderMap, bo.orderDate, val);
+            addTo(boShipMap, bo.estShipDate || bo.orderDate, val);
+          }
+        }
+
+        return { orderMap, shipMap, boOrderMap, boShipMap };
+      }
+
+      function calcRollingForDate(targetISO, windowDays, baseMap, boMap) {
+        let total = 0;
+        for (let offset = 0; offset < windowDays; offset++) {
+          const d = addDaysISO(targetISO, -offset);
+          total += (baseMap.get(d) || 0) + (boMap.get(d) || 0);
+        }
+        return Math.round(total * 100) / 100;
+      }
+
+      function getStatusInfo(etv) {
+        if (etv >= state.capThreshold) {
+          return {
+            label: 'Over Cap',
+            badgeClass: 'bg-rose-100 text-rose-800 dark:bg-rose-950/90 dark:text-rose-300 border border-rose-200 dark:border-rose-800',
+          };
+        }
+        if (etv >= state.warnThreshold) {
+          return {
+            label: 'Approaching Limit',
+            badgeClass: 'bg-amber-100 text-amber-900 dark:bg-amber-950/90 dark:text-amber-300 border border-amber-200 dark:border-amber-800',
+          };
+        }
+        return {
+          label: 'Safe',
+          badgeClass: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800',
+        };
+      }
+
+      function findFirstDateBelow(threshold, startISO, windowDays, baseMap, boMap, maxLookahead = 95) {
+        const current = calcRollingForDate(startISO, windowDays, baseMap, boMap);
+        if (current < threshold) {
+          return { alreadyBelow: true, date: startISO, days: 0 };
+        }
+        for (let d = 1; d <= maxLookahead; d++) {
+          const dt = addDaysISO(startISO, d);
+          const val = calcRollingForDate(dt, windowDays, baseMap, boMap);
+          if (val < threshold) {
+            return { alreadyBelow: false, date: dt, days: d };
+          }
+        }
+        return null;
+      }
+
+      function recomputeAndRender() {
+        const { orderMap, shipMap, boOrderMap, boShipMap } = buildDailyMaps();
+        const W = state.windowDays;
+        const asOf = state.asOfDate;
+
+        // Primary basis for KPI cards (when 'both', default KPI focus to Order Date and display Shipped Date in subtitle)
+        const primaryIsShip = state.dateBasis === 'shipped';
+        const curOrder = calcRollingForDate(asOf, W, orderMap, boOrderMap);
+        const curShip = calcRollingForDate(asOf, W, shipMap, boShipMap);
+        const curPrimary = primaryIsShip ? curShip : curOrder;
+
+        // --- Update KPI Cards ---
+        const status = getStatusInfo(curPrimary);
+        const statusBadge = document.getElementById('kpi-status-badge');
+        statusBadge.textContent = status.label;
+        statusBadge.className = `text-xs font-bold px-2.5 py-0.5 rounded-full ${status.badgeClass}`;
+
+        document.getElementById('kpi-current-etv').textContent = formatCurrency(curPrimary);
+        if (state.dateBasis === 'both') {
+          document.getElementById('kpi-current-sub').textContent =
+            `Order Date | Shipped: ${formatCurrency(curShip)}`;
+        } else {
+          document.getElementById('kpi-current-sub').textContent =
+            `${W}-day rolling (${primaryIsShip ? 'Shipped Date' : 'Order Date'})`;
+        }
+
+        // Headroom to Cap
+        const headroom = state.capThreshold - curPrimary;
+        const headroomLabel = document.getElementById('kpi-headroom-label');
+        const headroomVal = document.getElementById('kpi-headroom');
+        if (headroom >= 0) {
+          headroomLabel.textContent = 'Headroom to Cap';
+          headroomVal.textContent = formatCurrency(headroom);
+          headroomVal.className = 'text-2xl font-extrabold text-emerald-600 dark:text-emerald-400';
+        } else {
+          headroomLabel.textContent = 'Amount Over Cap';
+          headroomVal.textContent = formatCurrency(Math.abs(headroom));
+          headroomVal.className = 'text-2xl font-extrabold text-rose-600 dark:text-rose-400';
+        }
+        document.getElementById('kpi-headroom-sub').textContent =
+          `Cap: ${formatCurrency(state.capThreshold)} | Warn: ${formatCurrency(state.warnThreshold)}`;
+
+        // Projected Dates Below Warning & Hard Cap
+        const pBaseMap = primaryIsShip ? shipMap : orderMap;
+        const pBoMap = primaryIsShip ? boShipMap : boOrderMap;
+
+        const belowWarn = findFirstDateBelow(state.warnThreshold, asOf, W, pBaseMap, pBoMap);
+        const warnEl = document.getElementById('kpi-below-warn');
+        const warnSub = document.getElementById('kpi-below-warn-sub');
+        if (belowWarn?.alreadyBelow) {
+          warnEl.textContent = 'Already Below';
+          warnEl.className = 'text-xl font-extrabold text-emerald-600 dark:text-emerald-400';
+          warnSub.textContent = `Under ${formatCurrency(state.warnThreshold)} today`;
+        } else if (belowWarn) {
+          warnEl.textContent = formatDisplayDate(belowWarn.date, true);
+          warnEl.className = 'text-xl font-extrabold text-amber-600 dark:text-amber-400';
+          warnSub.textContent = `In ${belowWarn.days} day${belowWarn.days === 1 ? '' : 's'} (< ${formatCurrency(state.warnThreshold)})`;
+        } else {
+          warnEl.textContent = '> 90 days';
+          warnSub.textContent = `Threshold: ${formatCurrency(state.warnThreshold)}`;
+        }
+
+        const belowCap = findFirstDateBelow(state.capThreshold, asOf, W, pBaseMap, pBoMap);
+        const capEl = document.getElementById('kpi-below-cap');
+        const capSub = document.getElementById('kpi-below-cap-sub');
+        if (belowCap?.alreadyBelow) {
+          capEl.textContent = 'Already Below';
+          capEl.className = 'text-xl font-extrabold text-emerald-600 dark:text-emerald-400';
+          capSub.textContent = `Under ${formatCurrency(state.capThreshold)} today`;
+        } else if (belowCap) {
+          capEl.textContent = formatDisplayDate(belowCap.date, true);
+          capEl.className = 'text-xl font-extrabold text-rose-600 dark:text-rose-400';
+          capSub.textContent = `In ${belowCap.days} day${belowCap.days === 1 ? '' : 's'} (< ${formatCurrency(state.capThreshold)})`;
+        } else {
+          capEl.textContent = '> 90 days';
+          capSub.textContent = `Threshold: ${formatCurrency(state.capThreshold)}`;
+        }
+
+        // YTD Totals
+        document.getElementById('kpi-ytd-etv').textContent = formatCurrency(state.ytdNetEtv);
+        document.getElementById('kpi-ytd-items').textContent =
+          `${state.netItemCount.toLocaleString()} net items (${state.cancelledCount} cancelled)`;
+
+        // --- Build Chart Series (-14 days to +30 days) ---
+        const chartDates = [];
+        const orderSeries = [];
+        const shipSeries = [];
+        const expiringOrderSeries = [];
+        const expiringShipSeries = [];
+        const incomingOrderSeries = [];
+        const incomingShipSeries = [];
+
+        for (let offset = -14; offset <= 30; offset++) {
+          const d = addDaysISO(asOf, offset);
+          const expiringDate = addDaysISO(d, -W);
+          chartDates.push(d);
+          orderSeries.push(calcRollingForDate(d, W, orderMap, boOrderMap));
+          shipSeries.push(calcRollingForDate(d, W, shipMap, boShipMap));
+          expiringOrderSeries.push((orderMap.get(expiringDate) || 0) + (boOrderMap.get(expiringDate) || 0));
+          expiringShipSeries.push((shipMap.get(expiringDate) || 0) + (boShipMap.get(expiringDate) || 0));
+          incomingOrderSeries.push(boOrderMap.get(d) || 0);
+          incomingShipSeries.push(boShipMap.get(d) || 0);
+        }
+
+        renderChart({
+          dates: chartDates,
+          orderSeries,
+          shipSeries,
+          expiringOrderSeries,
+          expiringShipSeries,
+          incomingOrderSeries,
+          incomingShipSeries,
+          todayIndex: 14,
+        });
+
+        // --- Build 21-Day Roll-Off Schedule Table ---
+        const scheduleRows = [];
+        for (let offset = 0; offset < 21; offset++) {
+          const d = addDaysISO(asOf, offset);
+          const expDate = addDaysISO(d, -W);
+          const expOrder = (orderMap.get(expDate) || 0) + (boOrderMap.get(expDate) || 0);
+          const expShip = (shipMap.get(expDate) || 0) + (boShipMap.get(expDate) || 0);
+          const incOrder = boOrderMap.get(d) || 0;
+          const incShip = boShipMap.get(d) || 0;
+          const rollOrder = calcRollingForDate(d, W, orderMap, boOrderMap);
+          const rollShip = calcRollingForDate(d, W, shipMap, boShipMap);
+          const evalVal = primaryIsShip ? rollShip : rollOrder;
+
+          scheduleRows.push({
+            date: d,
+            isToday: offset === 0,
+            expOrder,
+            expShip,
+            incOrder,
+            incShip,
+            rollOrder,
+            rollShip,
+            status: getStatusInfo(evalVal),
+          });
+        }
+        state.latestSchedule = scheduleRows;
+        renderScheduleTable(scheduleRows, primaryIsShip);
+      }
+
+      // =========================================================================
+      // CHART.JS RENDERING WITH REFERENCE LINES PLUGIN
+      // =========================================================================
+      const referenceLinesPlugin = {
+        id: 'vineReferenceLines',
+        afterDatasetsDraw(chart) {
+          const { ctx, chartArea, scales } = chart;
+          if (!chartArea || !scales.y || !scales.x) return;
+
+          const isDark = document.documentElement.classList.contains('dark');
+          const { left, right, top, bottom } = chartArea;
+          const opts = chart.options.plugins.vineReferenceLines || {};
+
+          ctx.save();
+
+          // Helper to draw horizontal threshold line
+          const drawHLine = (val, color, label) => {
+            if (val === undefined || val === null) return;
+            const yPos = scales.y.getPixelForValue(val);
+            if (yPos < top - 2 || yPos > bottom + 2) return;
+
+            ctx.beginPath();
+            ctx.setLineDash([6, 4]);
+            ctx.lineWidth = 1.75;
+            ctx.strokeStyle = color;
+            ctx.moveTo(left, yPos);
+            ctx.lineTo(right, yPos);
+            ctx.stroke();
+
+            ctx.setLineDash([]);
+            ctx.font = '600 11px Inter, sans-serif';
+            const textW = ctx.measureText(label).width;
+            const boxX = right - textW - 12;
+            const boxY = Math.max(top + 4, yPos - 18);
+            ctx.fillStyle = isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.92)';
+            ctx.fillRect(boxX - 4, boxY - 11, textW + 8, 15);
+            ctx.fillStyle = color;
+            ctx.fillText(label, boxX, boxY);
+          };
+
+          drawHLine(opts.warnVal, '#f59e0b', `Warn ${formatCurrency(opts.warnVal)}`);
+          drawHLine(opts.capVal, '#f43f5e', `Cap ${formatCurrency(opts.capVal)}`);
+
+          // Vertical "Today / As Of" Marker
+          if (typeof opts.todayIndex === 'number') {
+            const xPos = scales.x.getPixelForValue(opts.todayIndex);
+            if (xPos >= left && xPos <= right) {
+              ctx.beginPath();
+              ctx.setLineDash([4, 4]);
+              ctx.lineWidth = 1.5;
+              ctx.strokeStyle = isDark ? '#94a3b8' : '#475569';
+              ctx.moveTo(xPos, top);
+              ctx.lineTo(xPos, bottom);
+              ctx.stroke();
+
+              ctx.setLineDash([]);
+              ctx.font = '700 11px Inter, sans-serif';
+              const tag = 'As Of';
+              const tw = ctx.measureText(tag).width;
+              ctx.fillStyle = isDark ? '#334155' : '#0f172a';
+              ctx.beginPath();
+              ctx.roundRect(xPos - tw / 2 - 6, top + 4, tw + 12, 18, 6);
+              ctx.fill();
+              ctx.fillStyle = '#ffffff';
+              ctx.fillText(tag, xPos - tw / 2, top + 16);
+            }
+          }
+
+          ctx.restore();
+        },
+      };
+
+      function renderChart(payload) {
+        const ctx = document.getElementById('etv-chart').getContext('2d');
+        const isDark = document.documentElement.classList.contains('dark');
+        const gridColor = isDark ? 'rgba(51, 65, 85, 0.45)' : 'rgba(226, 232, 240, 0.9)';
+        const tickColor = isDark ? '#cbd5e1' : '#475569';
+
+        const datasets = [];
+        if (state.dateBasis === 'order' || state.dateBasis === 'both') {
+          datasets.push({
+            label: 'Order Date Rolling ETV',
+            data: payload.orderSeries,
+            borderColor: '#4f46e5',
+            backgroundColor: state.dateBasis === 'both' ? 'transparent' : 'rgba(79, 70, 229, 0.12)',
+            fill: state.dateBasis !== 'both',
+            tension: 0.25,
+            borderWidth: 2.5,
+            pointRadius: (c) => (c.dataIndex === payload.todayIndex ? 5 : 2),
+            pointHoverRadius: 6,
+            pointBackgroundColor: '#4f46e5',
+            _expiring: payload.expiringOrderSeries,
+            _incoming: payload.incomingOrderSeries,
+          });
+        }
+        if (state.dateBasis === 'shipped' || state.dateBasis === 'both') {
+          datasets.push({
+            label: 'Shipped Date Rolling ETV',
+            data: payload.shipSeries,
+            borderColor: '#0d9488',
+            backgroundColor: state.dateBasis === 'both' ? 'transparent' : 'rgba(13, 148, 136, 0.12)',
+            fill: state.dateBasis !== 'both',
+            tension: 0.25,
+            borderWidth: 2.5,
+            pointRadius: (c) => (c.dataIndex === payload.todayIndex ? 5 : 2),
+            pointHoverRadius: 6,
+            pointBackgroundColor: '#0d9488',
+            _expiring: payload.expiringShipSeries,
+            _incoming: payload.incomingShipSeries,
+          });
+        }
+
+        // Ensure Y axis always comfortably displays both thresholds and data peaks
+        const allVals = [
+          ...datasets.flatMap((ds) => ds.data),
+          state.warnThreshold,
+          state.capThreshold,
+        ];
+        const suggestedMax = Math.ceil((Math.max(...allVals, 1000) * 1.1) / 500) * 500;
+
+        if (etvChart) {
+          etvChart.destroy();
+        }
+
+        etvChart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: payload.dates.map(formatShortDate),
+            datasets,
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+              mode: 'index',
+              intersect: false,
+            },
+            plugins: {
+              legend: {
+                display: state.dateBasis === 'both',
+                labels: {
+                  color: tickColor,
+                  font: { family: 'Inter', weight: '600', size: 12 },
+                  usePointStyle: true,
+                },
+              },
+              tooltip: {
+                backgroundColor: isDark ? '#0f172a' : '#1e293b',
+                titleColor: '#f8fafc',
+                bodyColor: '#e2e8f0',
+                borderColor: isDark ? '#334155' : '#475569',
+                borderWidth: 1,
+                padding: 12,
+                cornerRadius: 10,
+                callbacks: {
+                  title(items) {
+                    const idx = items[0].dataIndex;
+                    const iso = payload.dates[idx];
+                    const suffix = idx === payload.todayIndex ? ' (As Of)' : '';
+                    return `${formatDisplayDate(iso, true)}${suffix}`;
+                  },
+                  label(item) {
+                    const val = formatCurrency(item.parsed.y);
+                    return ` ${item.dataset.label}: ${val}`;
+                  },
+                  afterLabel(item) {
+                    const idx = item.dataIndex;
+                    const exp = item.dataset._expiring[idx] || 0;
+                    const inc = item.dataset._incoming[idx] || 0;
+                    const lines = [`   ↳ Rolling off today: -${formatCurrency(exp)}`];
+                    if (state.includeBackOrders && inc > 0) {
+                      lines.push(`   ↳ Incoming back-order: +${formatCurrency(inc)}`);
+                    }
+                    return lines;
+                  },
+                },
+              },
+              vineReferenceLines: {
+                warnVal: state.warnThreshold,
+                capVal: state.capThreshold,
+                todayIndex: payload.todayIndex,
+              },
+            },
+            scales: {
+              x: {
+                grid: { color: gridColor, drawTicks: false },
+                ticks: {
+                  color: tickColor,
+                  maxRotation: 0,
+                  autoSkip: true,
+                  maxTicksLimit: 10,
+                  font: { family: 'Inter', size: 11 },
+                },
+              },
+              y: {
+                beginAtZero: true,
+                suggestedMax,
+                grid: { color: gridColor },
+                ticks: {
+                  color: tickColor,
+                  font: { family: 'Inter', size: 11 },
+                  callback: (v) => '$' + Number(v).toLocaleString('en-US'),
+                },
+              },
+            },
+          },
+          plugins: [referenceLinesPlugin],
+        });
+      }
+
+      // =========================================================================
+      // 21-DAY ROLL-OFF TABLE RENDERING & CSV EXPORT
+      // =========================================================================
+      function renderScheduleTable(rows, primaryIsShip) {
+        const tbody = document.getElementById('rolloff-tbody');
+        const thBo = document.getElementById('th-incoming-bo');
+        document.getElementById('th-status-basis').textContent = primaryIsShip ? '(Shipped Date)' : '(Order Date)';
+        thBo.classList.toggle('hidden', !state.includeBackOrders);
+
+        if (!rows.length) {
+          tbody.innerHTML = '<tr><td colspan="6" class="py-8 text-center text-slate-500">No data available.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = rows
+          .map((r) => {
+            const rowHighlight = r.isToday
+              ? 'bg-indigo-50/70 dark:bg-indigo-950/30 font-semibold'
+              : 'hover:bg-slate-50 dark:hover:bg-slate-800/40';
+            const todayPill = r.isToday
+              ? '<span class="ml-1.5 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-indigo-600 text-white">As Of</span>'
+              : '';
+
+            const boCell = state.includeBackOrders
+              ? `<td class="py-3 px-4 text-right tabular-nums text-xs sm:text-sm ${
+                  r.incOrder > 0 || r.incShip > 0
+                    ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
+                    : 'text-slate-400 dark:text-slate-600'
+                }">+${formatCurrency(r.incOrder)} / +${formatCurrency(r.incShip)}</td>`
+              : '';
+
+            return `
+              <tr class="${rowHighlight} transition-colors">
+                <td class="py-3 px-4 whitespace-nowrap text-slate-900 dark:text-slate-100">
+                  ${formatDisplayDate(r.date, true)}${todayPill}
+                </td>
+                <td class="py-3 px-4 text-right whitespace-nowrap tabular-nums text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                  -${formatCurrency(r.expOrder)} / -${formatCurrency(r.expShip)}
+                </td>
+                ${boCell}
+                <td class="py-3 px-4 text-right whitespace-nowrap tabular-nums font-semibold text-slate-900 dark:text-white">
+                  ${formatCurrency(r.rollOrder)}
+                </td>
+                <td class="py-3 px-4 text-right whitespace-nowrap tabular-nums font-semibold text-slate-900 dark:text-white">
+                  ${formatCurrency(r.rollShip)}
+                </td>
+                <td class="py-3 px-4 text-center whitespace-nowrap">
+                  <span class="inline-block text-xs font-bold px-2.5 py-0.5 rounded-full ${r.status.badgeClass}">
+                    ${r.status.label}
+                  </span>
+                </td>
+              </tr>
+            `;
+          })
+          .join('');
+      }
+
+      function exportScheduleCSV() {
+        if (!state.latestSchedule.length) {
+          showBanner('error', 'Nothing to export yet', 'Upload a Vine report or load sample data first.');
+          return;
+        }
+        const headers = [
+          'Date',
+          'Expiring ETV (Order Date)',
+          'Expiring ETV (Ship Date)',
+          'Incoming Back-Orders (Order Date)',
+          'Incoming Back-Orders (Ship Date)',
+          'Projected Rolling ETV (Order Date)',
+          'Projected Rolling ETV (Ship Date)',
+          'Status',
+        ];
+        const lines = [headers.join(',')];
+        for (const r of state.latestSchedule) {
+          lines.push(
+            [
+              r.date,
+              r.expOrder.toFixed(2),
+              r.expShip.toFixed(2),
+              r.incOrder.toFixed(2),
+              r.incShip.toFixed(2),
+              r.rollOrder.toFixed(2),
+              r.rollShip.toFixed(2),
+              `"${r.status.label}"`,
+            ].join(',')
+          );
+        }
+        const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `vine_etv_projection_${state.asOfDate}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+
+      // =========================================================================
+      // BACK-ORDERED ITEMS TRACKER (localStorage Persistence)
+      // =========================================================================
+      function loadBackOrders() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEYS.BACKORDERS);
+          const parsed = raw ? JSON.parse(raw) : [];
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      }
+
+      function saveBackOrders() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.BACKORDERS, JSON.stringify(state.backOrders));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+
+      function renderBackOrders() {
+        const listEl = document.getElementById('bo-list');
+        const countBadge = document.getElementById('bo-count-badge');
+        const totalEl = document.getElementById('bo-total-etv');
+        const clearBtn = document.getElementById('btn-clear-bo');
+
+        const total = state.backOrders.reduce((acc, it) => acc + (Number(it.etv) || 0), 0);
+        countBadge.textContent = state.backOrders.length;
+        totalEl.textContent = formatCurrency(total);
+        clearBtn.classList.toggle('hidden', state.backOrders.length === 0);
+
+        if (state.backOrders.length === 0) {
+          listEl.innerHTML = `
+            <p class="text-xs text-slate-500 dark:text-slate-400 text-center py-5 bg-slate-50 dark:bg-slate-950/50 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
+              No back-ordered items added yet. Items added here are saved automatically in your browser.
+            </p>`;
+          return;
+        }
+
+        listEl.innerHTML = state.backOrders
+          .map(
+            (item) => `
+            <div class="flex items-start justify-between gap-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800">
+              <div class="min-w-0">
+                <p class="text-sm font-semibold text-slate-900 dark:text-white truncate" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Ord: ${formatShortDate(item.orderDate)} &bull; Est Ship: ${formatShortDate(item.estShipDate)}
+                </p>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="text-sm font-bold text-slate-900 dark:text-slate-100 tabular-nums">${formatCurrency(item.etv)}</span>
+                <button type="button" data-delete-bo="${item.id}" aria-label="Remove item"
+                  class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition cursor-pointer">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          `
+          )
+          .join('');
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // =========================================================================
+      // SAMPLE DATA GENERATOR (Realistic 60-Day Vine History)
+      // =========================================================================
+      function loadSampleData() {
+        const today = state.asOfDate || getTodayISO();
+        const catalog = [
+          { name: 'Electric Fireplace 60" TV Stand', etv: 224.99 },
+          { name: '11.9" Full Size Hybrid Mattress', etv: 199.99 },
+          { name: 'Heavy Duty Rolling Garment Rack', etv: 119.99 },
+          { name: 'Portable Electronic Drum Set', etv: 189.99 },
+          { name: 'Heated Ski Gloves with Battery', etv: 169.99 },
+          { name: 'Carbon Tour Trekking Poles', etv: 150.00 },
+          { name: '3-Tier Metal Flower Cart Stand', etv: 139.99 },
+          { name: 'Solid Wood Platform Bed Frame', etv: 129.99 },
+          { name: 'Genuine Leather Tote Handbag', etv: 158.00 },
+          { name: 'Stainless Steel Cookware Set', etv: 89.99 },
+          { name: 'Men\'s Winter Parka Jacket', etv: 52.99 },
+          { name: 'Wireless Mechanical Keyboard', etv: 54.99 },
+          { name: 'Organic Cotton Quilt Set', etv: 49.99 },
+          { name: 'Insulated Travel Tumbler', etv: 24.99 },
+          { name: 'Kitchen Knife Sharpener', etv: 29.99 },
+          { name: 'LED Desk Lamp Rechargeable', etv: 34.99 },
+          { name: 'Protein Powder Drink Mix ($0 ETV)', etv: 0.00 },
+          { name: 'Moisturizing Skincare Serum ($0 ETV)', etv: 0.00 },
+        ];
+
+        const records = [];
+        // Deterministic pseudo-random generator for clean, repeatable demo
+        let seed = 42;
+        const rand = () => {
+          seed = (seed * 16807) % 2147483647;
+          return (seed - 1) / 2147483646;
+        };
+
+        let seq = 1000001;
+        for (let daysAgo = 60; daysAgo >= 1; daysAgo--) {
+          const ordDate = addDaysISO(today, -daysAgo);
+          const countToday = daysAgo % 5 === 0 ? 5 : daysAgo % 3 === 0 ? 4 : 3;
+          for (let j = 0; j < countToday; j++) {
+            const pick = catalog[Math.floor(rand() * catalog.length)];
+            const shipDelay = rand() > 0.78 ? Math.floor(rand() * 5) + 1 : 0;
+            const shipDate = addDaysISO(ordDate, shipDelay);
+            const orderNum = `113-${seq++}-4092811`;
+            records.push({
+              orderNumber: orderNum,
+              asin: `B0H${String(seq).slice(-7)}`,
+              name: pick.name,
+              type: 'ORDER',
+              orderDate: ordDate,
+              shippedDate: shipDate,
+              cancelledDate: null,
+              etv: pick.etv,
+            });
+          }
+        }
+
+        // Add one realistic cancelled high-ticket order to verify netting
+        const cancelOrdDate = addDaysISO(today, -22);
+        records.push({
+          orderNumber: '112-9999999-8888888',
+          asin: 'B0H6M4DYFN',
+          name: 'Genuine Leather Power Recliner (Cancelled)',
+          type: 'ORDER',
+          orderDate: cancelOrdDate,
+          shippedDate: cancelOrdDate,
+          cancelledDate: null,
+          etv: 799.99,
+        });
+        records.push({
+          orderNumber: '112-9999999-8888888',
+          asin: 'B0H6M4DYFN',
+          name: 'Genuine Leather Power Recliner (Cancelled)',
+          type: 'CANCELLATION',
+          orderDate: cancelOrdDate,
+          shippedDate: null,
+          cancelledDate: addDaysISO(today, -10),
+          etv: -799.99,
+        });
+
+        processParsedRecords(records, 'Sample Vine Dataset (60 Days)');
+        showBanner(
+          'info',
+          'Loaded 60-day sample Vine dataset',
+          'Try toggling Order Date vs. Shipped Date, adjusting the Gold/Silver sliders, or adding a back-ordered item.'
+        );
+      }
+
+      // =========================================================================
+      // FILE UPLOAD HANDLER
+      // =========================================================================
+      async function handleFileUpload(file) {
+        if (!file) return;
+        hideBanner();
+        const ext = file.name.split('.').pop().toLowerCase();
+
+        if (!['pdf', 'xlsx', 'xls', 'csv'].includes(ext)) {
+          showBanner(
+            'error',
+            'Unsupported file type',
+            `".${ext}" is not supported. Please upload a .pdf, .xlsx, .xls, or .csv Amazon Vine Itemized Report.`
+          );
+          return;
+        }
+
+        setSpinner(true, `Reading ${file.name} locally...`);
+        try {
+          const buffer = await file.arrayBuffer();
+          let records;
+          if (ext === 'pdf') {
+            records = await parseVinePDF(buffer);
+          } else {
+            records = await parseSpreadsheet(buffer);
+          }
+          processParsedRecords(records, file.name);
+          showBanner(
+            'success',
+            `Successfully parsed ${records.length.toLocaleString()} rows from ${file.name}`,
+            `Net ETV: ${formatCurrency(state.ytdNetEtv)} across ${state.netItemCount.toLocaleString()} net items (${state.cancelledCount} cancellations netted out).`
+          );
+        } catch (err) {
+          console.error(err);
+          showBanner(
+            'error',
+            `Failed to parse ${file.name}`,
+            err.message || 'Please make sure this is an unmodified Amazon Vine Itemized Report.'
+          );
+        } finally {
+          setSpinner(false);
+        }
+      }
+
+      // =========================================================================
+      // UI SYNC & EVENT LISTENERS
+      // =========================================================================
+      function syncBasisButtons() {
+        document.querySelectorAll('.basis-btn').forEach((btn) => {
+          const active = btn.dataset.basis === state.dateBasis;
+          btn.className = active
+            ? 'basis-btn flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm transition cursor-pointer'
+            : 'basis-btn flex-1 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition cursor-pointer';
+        });
+      }
+
+      function syncWindowPills() {
+        document.querySelectorAll('.win-pill').forEach((btn) => {
+          const active = Number(btn.dataset.win) === state.windowDays;
+          btn.className = active
+            ? 'win-pill flex-1 py-1 rounded-lg text-xs font-semibold bg-indigo-600 text-white transition cursor-pointer'
+            : 'win-pill flex-1 py-1 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-slate-700 dark:text-slate-300 transition cursor-pointer';
+        });
+      }
+
+      function setThresholds(warn, cap) {
+        state.warnThreshold = warn;
+        state.capThreshold = cap;
+        document.getElementById('num-warn').value = warn;
+        document.getElementById('slider-warn').value = Math.min(20000, Math.max(500, warn));
+        document.getElementById('num-cap').value = cap;
+        document.getElementById('slider-cap').value = Math.min(25000, Math.max(500, cap));
+        recomputeAndRender();
+      }
+
+      function setWindowDays(days) {
+        const clamped = Math.max(7, Math.min(90, Number(days) || 30));
+        state.windowDays = clamped;
+        document.getElementById('num-window').value = clamped;
+        document.getElementById('slider-window').value = clamped;
+        syncWindowPills();
+        recomputeAndRender();
+      }
+
+      function wireEvents() {
+        // Theme toggle
+        document.getElementById('btn-theme-toggle').addEventListener('click', toggleTheme);
+
+        // Dismiss banner
+        document.getElementById('btn-dismiss-status').addEventListener('click', hideBanner);
+
+        // Load sample data
+        document.getElementById('btn-load-sample').addEventListener('click', loadSampleData);
+
+        // Drag & drop + file picker
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        fileInput.addEventListener('change', (e) => {
+          if (e.target.files && e.target.files[0]) {
+            handleFileUpload(e.target.files[0]);
+            fileInput.value = '';
+          }
+        });
+
+        ['dragenter', 'dragover'].forEach((evt) => {
+          dropZone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            dropZone.classList.add('border-indigo-500', 'bg-indigo-50/60', 'dark:bg-indigo-950/30');
+          });
+        });
+        ['dragleave', 'drop'].forEach((evt) => {
+          dropZone.addEventListener(evt, (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-indigo-500', 'bg-indigo-50/60', 'dark:bg-indigo-950/30');
+          });
+        });
+        dropZone.addEventListener('drop', (e) => {
+          const file = e.dataTransfer?.files?.[0];
+          if (file) handleFileUpload(file);
+        });
+
+        // Tier presets
+        document.getElementById('preset-gold').addEventListener('click', () => setThresholds(5500, 6500));
+        document.getElementById('preset-silver').addEventListener('click', () => setThresholds(2000, 2500));
+
+        // Date Basis toggle
+        document.querySelectorAll('.basis-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.dateBasis = btn.dataset.basis;
+            syncBasisButtons();
+            recomputeAndRender();
+          });
+        });
+
+        // As Of Date picker
+        const asOfInput = document.getElementById('input-as-of');
+        asOfInput.value = state.asOfDate;
+        asOfInput.addEventListener('change', (e) => {
+          if (e.target.value) {
+            state.asOfDate = e.target.value;
+            recomputeAndRender();
+          }
+        });
+        document.getElementById('btn-today').addEventListener('click', () => {
+          state.asOfDate = getTodayISO();
+          asOfInput.value = state.asOfDate;
+          recomputeAndRender();
+        });
+
+        // Window days slider, input, and quick pills
+        document.getElementById('slider-window').addEventListener('input', (e) => setWindowDays(e.target.value));
+        document.getElementById('num-window').addEventListener('change', (e) => setWindowDays(e.target.value));
+        document.querySelectorAll('.win-pill').forEach((btn) => {
+          btn.addEventListener('click', () => setWindowDays(btn.dataset.win));
+        });
+
+        // Warning & Cap sliders + numeric inputs
+        document.getElementById('slider-warn').addEventListener('input', (e) => {
+          state.warnThreshold = Number(e.target.value) || 0;
+          document.getElementById('num-warn').value = state.warnThreshold;
+          recomputeAndRender();
+        });
+        document.getElementById('num-warn').addEventListener('change', (e) => {
+          state.warnThreshold = Math.max(0, Number(e.target.value) || 0);
+          document.getElementById('slider-warn').value = Math.min(20000, state.warnThreshold);
+          recomputeAndRender();
+        });
+        document.getElementById('slider-cap').addEventListener('input', (e) => {
+          state.capThreshold = Number(e.target.value) || 0;
+          document.getElementById('num-cap').value = state.capThreshold;
+          recomputeAndRender();
+        });
+        document.getElementById('num-cap').addEventListener('change', (e) => {
+          state.capThreshold = Math.max(0, Number(e.target.value) || 0);
+          document.getElementById('slider-cap').value = Math.min(25000, state.capThreshold);
+          recomputeAndRender();
+        });
+
+        // Back-Order panel collapse toggle
+        const boToggleBtn = document.getElementById('btn-toggle-bo-panel');
+        const boBody = document.getElementById('bo-panel-body');
+        const boChevron = document.getElementById('icon-bo-chevron');
+        boToggleBtn.addEventListener('click', () => {
+          const isHidden = boBody.classList.toggle('hidden');
+          boToggleBtn.setAttribute('aria-expanded', String(!isHidden));
+          boChevron.style.transform = isHidden ? 'rotate(-90deg)' : 'rotate(0deg)';
+        });
+
+        // Include Back-Orders toggle
+        document.getElementById('toggle-include-bo').addEventListener('change', (e) => {
+          state.includeBackOrders = e.target.checked;
+          recomputeAndRender();
+        });
+
+        // Default dates on back-order form
+        document.getElementById('bo-order-date').value = getTodayISO();
+        document.getElementById('bo-ship-date').value = addDaysISO(getTodayISO(), 5);
+
+        // Add back-order form submit
+        document.getElementById('bo-form').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const name = document.getElementById('bo-name').value.trim();
+          const orderDate = document.getElementById('bo-order-date').value;
+          const estShipDate = document.getElementById('bo-ship-date').value;
+          const etv = parseFloat(document.getElementById('bo-etv').value);
+
+          if (!name || !orderDate || !estShipDate || isNaN(etv) || etv < 0) {
+            showBanner('error', 'Invalid back-order entry', 'Please fill out all fields with a valid ETV amount.');
+            return;
+          }
+
+          state.backOrders.unshift({
+            id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            name,
+            orderDate,
+            estShipDate,
+            etv: Math.round(etv * 100) / 100,
+          });
+          saveBackOrders();
+          renderBackOrders();
+          recomputeAndRender();
+
+          document.getElementById('bo-name').value = '';
+          document.getElementById('bo-etv').value = '';
+        });
+
+        // Delete individual back-order item (event delegation)
+        document.getElementById('bo-list').addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-delete-bo]');
+          if (!btn) return;
+          const id = btn.dataset.deleteBo;
+          state.backOrders = state.backOrders.filter((it) => it.id !== id);
+          saveBackOrders();
+          renderBackOrders();
+          recomputeAndRender();
+        });
+
+        // Clear all back-orders
+        document.getElementById('btn-clear-bo').addEventListener('click', () => {
+          state.backOrders = [];
+          saveBackOrders();
+          renderBackOrders();
+          recomputeAndRender();
+        });
+
+        // CSV Export
+        document.getElementById('btn-export-csv').addEventListener('click', exportScheduleCSV);
+      }
+
+      // =========================================================================
+      // INITIALIZE APP
+      // =========================================================================
+      window.addEventListener('DOMContentLoaded', () => {
+        initTheme();
+        syncBasisButtons();
+        syncWindowPills();
+        renderBackOrders();
+        wireEvents();
+        recomputeAndRender();
+      });
+    })();
+  </script>
+</body>
+</html>
